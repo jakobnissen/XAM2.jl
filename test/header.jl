@@ -21,6 +21,10 @@ end
                 "@RG\tID:rg1\n" # duplicate IDs are not validated
         )
         hd = header.header
+        @test hd isa XAM2.AbstractHeaderLine
+        for lines in (header.seqs, header.comments, header.read_groups, header.programs)
+            @test lines isa ImmutableMemoryView
+        end
         @test (hd.major, hd.minor) == (1, 6)
         @test hd.sort_order == XAM2.SortOrders.coordinate
         @test hd["GO"] == "none"

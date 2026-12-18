@@ -73,14 +73,14 @@ using .Topologies: Topologies, Topology
 const HeaderString = StringView{ImmutableMemoryView{UInt8}}
 
 """
-    AbstractHeader <: AbstractDict{AuxTag, StringView{ImmutableMemoryView{UInt8}}}
+    AbstractHeaderLine <: AbstractDict{AuxTag, StringView{ImmutableMemoryView{UInt8}}}
 
 A SAM header line, e.g. `@SQ\\tSN:sequence1\\tLN:2015`.
 This is an immutable `AbstractDict` where the keys are `XAMAuxData.AuxTag`, and
 the values are the corresponding values as `AbstractString`s, which alias the header.
 
 The content of the line, not including the first `@`-prefixed tag and the first
-tab, can be obtained with `MemoryView(::AbstractHeader)`.
+tab, can be obtained with `MemoryView(::AbstractHeaderLine)`.
 
 See also: [`SAMHeader`](@ref)
 
@@ -100,32 +100,32 @@ julia> MemoryView(sq_header) |> String
 "SN:CHROMOSOME_I\\tLN:1009800"
 ```
 """
-abstract type AbstractHeader <: AbstractDict{AuxTag, HeaderString} end
+abstract type AbstractHeaderLine <: AbstractDict{AuxTag, HeaderString} end
 
-function Base.getproperty(x::AbstractHeader, symbol::Symbol)
+function Base.getproperty(x::AbstractHeaderLine, symbol::Symbol)
     if symbol ∈ propertynames(x)
         return getfield(x, symbol)
     end
     throw_property_error(x, symbol)
 end
 
-MemoryViews.MemoryView(x::AbstractHeader) = getfield(x, :fields)
+MemoryViews.MemoryView(x::AbstractHeaderLine) = getfield(x, :fields)
 
-# Invariant of every `AbstractHeader`: `fields` is one or more tab-separated fields of
+# Invariant of every `AbstractHeaderLine`: `fields` is one or more tab-separated fields of
 # the form `TAG:VALUE`, where `TAG` is two bytes and `VALUE` is non-empty, and `len` is
 # the number of fields. This is checked by `try_parse_header`.
 
 """
-    HeaderHD <: AbstractHeader
+    HeaderHD <: AbstractHeaderLine
 
 A struct representing a `@HD` header.
-Beside the `AbstractHeader` interface, this type contains the following public properties.
+Beside the `AbstractHeaderLine` interface, this type contains the following public properties.
 More may be added in the future:
 * `major::UInt32`: Major version of the "VN" field
 * `minor::UInt32`: Minor version of the "VN" field
 * `sort_order::SortOrder`. Defaults to `SortOrders.unknown`
 
-See also: [`AbstractHeader`](@ref), [`SAMHeader`](@ref)
+See also: [`AbstractHeaderLine`](@ref), [`SAMHeader`](@ref)
 
 # Examples
 ```jldoctest
@@ -141,7 +141,7 @@ julia> hd_header["VN"]
 "1.6"
 ```
 """
-struct HeaderHD <: AbstractHeader
+struct HeaderHD <: AbstractHeaderLine
     # All content of the header are stored in contiguous memory
     fields::ImmutableMemoryView{UInt8}
     len::Int # number of fields
@@ -153,16 +153,16 @@ end
 Base.propertynames(::HeaderHD) = (:major, :minor, :sort_order)
 
 """
-    HeaderSQ <: AbstractHeader
+    HeaderSQ <: AbstractHeaderLine
 
 A struct representing a `@SQ` header.
-Beside the `AbstractHeader` interface, this type contains the following public properties.
+Beside the `AbstractHeaderLine` interface, this type contains the following public properties.
 More may be added in the future:
 * `sn::AbstractString`: Name of sequence
 * `ln::Int`: Length of the sequence, in `1:typemax(Int32)`
 * `topology::Topology`. Defaults to `Topologies.linear`
 
-See also: [`AbstractHeader`](@ref), [`SAMHeader`](@ref)
+See also: [`AbstractHeaderLine`](@ref), [`SAMHeader`](@ref)
 
 # Examples
 ```jldoctest
@@ -178,7 +178,7 @@ julia> sq_header.sn
 "CHROMOSOME_I"
 ```
 """
-struct HeaderSQ <: AbstractHeader
+struct HeaderSQ <: AbstractHeaderLine
     # All content of the header are stored in contiguous memory
     fields::ImmutableMemoryView{UInt8}
     sn::HeaderString # a view into `fields`
@@ -190,16 +190,16 @@ end
 Base.propertynames(::HeaderSQ) = (:sn, :ln, :topology)
 
 """
-    HeaderRG <: AbstractHeader
+    HeaderRG <: AbstractHeaderLine
 
 A struct representing a `@RG` header.
-Beside the `AbstractHeader` interface, this type contains the following public properties.
+Beside the `AbstractHeaderLine` interface, this type contains the following public properties.
 More may be added in the future:
 * `id::AbstractString`: Read group identifier
 
-See also: [`AbstractHeader`](@ref), [`SAMHeader`](@ref)
+See also: [`AbstractHeaderLine`](@ref), [`SAMHeader`](@ref)
 """
-struct HeaderRG <: AbstractHeader
+struct HeaderRG <: AbstractHeaderLine
     # All content of the header are stored in contiguous memory
     fields::ImmutableMemoryView{UInt8}
     id::HeaderString # a view into `fields`
@@ -209,14 +209,14 @@ end
 Base.propertynames(::HeaderRG) = (:id,)
 
 """
-    HeaderPG <: AbstractHeader
+    HeaderPG <: AbstractHeaderLine
 
 A struct representing a `@PG` header.
-Beside the `AbstractHeader` interface, this type contains the following public properties.
+Beside the `AbstractHeaderLine` interface, this type contains the following public properties.
 More may be added in the future:
 * `id::AbstractString`: Program record identifier
 
-See also: [`AbstractHeader`](@ref), [`SAMHeader`](@ref)
+See also: [`AbstractHeaderLine`](@ref), [`SAMHeader`](@ref)
 
 # Examples
 ```jldoctest
@@ -229,7 +229,7 @@ julia> MemoryView(pg_header) |> String
 "ID:samtools\\tPN:samtools\\tVN:1.23\\tCL:samtools view -h ex1.bam"
 ```
 """
-struct HeaderPG <: AbstractHeader
+struct HeaderPG <: AbstractHeaderLine
     # Same fields as HeaderRG
     fields::ImmutableMemoryView{UInt8}
     id::HeaderString
@@ -254,16 +254,16 @@ e.g. the `SN` and `LN` fields of `@SQ` lines, and `SN` must be unique.
 Other fields are stored as-is, without validation.
 
 A `SAMHeader` has the public properties listed below. More may be added in
-future releases. Within each `Vector` of `AbstractHeader`, the elements
+future releases. Within each collection, the elements
 appear in the same order as in the source SAM/BAM file.
 * `header::Union{Nothing, HeaderHD}`
-* `seqs::Vector{HeaderSQ}`
-* `comments::Vector{<:AbstractString}`: This represents all the `@CO`
+* `seqs::ImmutableMemoryView{HeaderSQ}`
+* `comments::ImmutableMemoryView{<:AbstractString}`: This represents all the `@CO`
   lines, without the leading `"@CO\\t"`.
-* `read_groups::Vector{HeaderRG}`
-* `programs::Vector{HeaderPG}`
+* `read_groups::ImmutableMemoryView{HeaderRG}`
+* `programs::ImmutableMemoryView{HeaderPG}`
 
-See also: [`AbstractHeader`](@ref), [`HeaderHD`](@ref)
+See also: [`AbstractHeaderLine`](@ref), [`HeaderHD`](@ref)
 
 # Examples
 ```jldoctest
@@ -280,17 +280,17 @@ struct SAMHeader
     # The entire data of the header, in SAM format
     data::ImmutableMemoryView{UInt8}
     header::Union{Nothing, HeaderHD}
-    seqs::Vector{HeaderSQ}
-    comments::Vector{HeaderString}
-    read_groups::Vector{HeaderRG}
-    programs::Vector{HeaderPG}
+    seqs::ImmutableMemoryView{HeaderSQ}
+    comments::ImmutableMemoryView{HeaderString}
+    read_groups::ImmutableMemoryView{HeaderRG}
+    programs::ImmutableMemoryView{HeaderPG}
 end
 
 Base.propertynames(::SAMHeader) = (:header, :seqs, :comments, :read_groups, :programs)
 
 MemoryViews.MemoryView(x::SAMHeader) = x.data
 
-function Base.get(h::AbstractHeader, tag, default)
+function Base.get(h::AbstractHeaderLine, tag, default)
     tag = convert(AuxTag, tag)::AuxTag
     for (k, v) in h
         k == tag && return v
@@ -298,7 +298,7 @@ function Base.get(h::AbstractHeader, tag, default)
     return default
 end
 
-function Base.iterate(h::AbstractHeader, state...)
+function Base.iterate(h::AbstractHeaderLine, state...)
     it = @inline split_each(getfield(h, :fields), UInt8('\t'))
     (f, s) = @something iterate(it, state...) return nothing
     # Invariant: Every field is TAG:VALUE, with a two-byte tag
@@ -307,7 +307,7 @@ function Base.iterate(h::AbstractHeader, state...)
     return (tag => val, s)
 end
 
-Base.length(h::AbstractHeader) = getfield(h, :len)
+Base.length(h::AbstractHeaderLine) = getfield(h, :len)
 
 """
     try_parse_header(data::ImmutableMemoryView{UInt8})::Union{SAMHeader, XAMError}
@@ -325,7 +325,11 @@ function try_parse_header(data::ImmutableMemoryView{UInt8})::Union{SAMHeader, XA
             return XAMError(kind; line = line_number, column)
         end
     end
-    return SAMHeader(data, state.hd, state.sqs, state.cos, state.rgs, state.pgs)
+    return SAMHeader(
+        data, state.hd,
+        ImmutableMemoryView(state.sqs), ImmutableMemoryView(state.cos),
+        ImmutableMemoryView(state.rgs), ImmutableMemoryView(state.pgs),
+    )
 end
 
 # Iterator of the lines of SAM header text, without the line terminators,

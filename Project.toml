@@ -18,6 +18,7 @@ BioSequences = "7e6ae17a-c86d-528c-b3b9-7f778a29fe59"
 
 [sources]
 Inscription = {path = "/home/jakob/code/Inscription.jl"}
+XAMAuxData = {path = "../XAMAuxData.jl"}
 
 [extensions]
 BioSequencesExt = "BioSequences"
@@ -31,7 +32,7 @@ CIGARStrings = "0.3.0"
 Inscription = "0.1"
 MemoryViews = "0.5.0"
 StringViews = "2"
-XAMAuxData = "0.2.0"
+XAMAuxData = "0.2.1"
 julia = "1.11.6"
 
 [extras]

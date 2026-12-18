@@ -161,6 +161,18 @@ end
     end
 end
 
+@testset "try_read! respects copy" begin
+    for (reader_type, path) in ((SAMReader, EXAMPLE_SAM), (BAMReader, EXAMPLE_BAM)), copy in (true, false)
+        reader_type(open(path); copy) do reader
+            a = XAM2.try_read!(reader)
+            b = XAM2.try_read!(reader)
+            @test (a !== b) == copy
+            @test left_position(a) == (copy ? 5 : 20)
+            @test left_position(b) == 20
+        end
+    end
+end
+
 @testset "BAMWriter" begin
     reader = BAMReader(open(EXAMPLE_BAM); n_workers = 1)
     header = get_header(reader)

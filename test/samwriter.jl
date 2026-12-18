@@ -111,3 +111,27 @@ end
     reader = SAMReader(IOBuffer(data))
     @test read(take_inner(reader), String) == line * '\n' * line * "\nrest"
 end
+
+@testset "Auxiliary views and single-tag lookup" begin
+    header = parse_header("")
+    for record in (SAMRecord(), BAMRecord(References(header)))
+        original = copy(record)
+        line = write_sam(header, [record])
+        @test MemoryView(aux_data(record)) isa ImmutableMemoryView
+        @test MemoryView(aux_data_unchecked(record)) isa ImmutableMemoryView
+        @test try_get_aux(record, "NM") === nothing
+        aux = mutable_aux_data(record)
+        aux["NM"] = Int32(3)
+        @test try_get_aux(record, AuxTag("NM")) == 3
+        @test write_sam(header, [record]) == chomp(line) * "\tNM:i:3\n"
+        delete!(aux, "NM")
+        @test record == original
+        @test hash(record) == hash(original)
+        @test write_sam(header, [record]) == line
+    end
+    r = try_parse_line(sam_line([VALID_FIELDS; "NM:i:5"; "AB:i:x"; "bad"]))
+    @test try_get_aux(r, "NM") == 5
+    @test try_get_aux(r, "AB") == XAM2.XAMAuxData.Errors.InvalidInt
+    @test try_get_aux(r, "ZZ") == XAM2.XAMAuxData.Errors.TooShortMemory
+    @test mutable_aux_data(r) == XAMError(XAMErrors.invalid_aux_data)
+end

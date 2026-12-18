@@ -105,7 +105,7 @@ end
     XAM2.try_write(writer::SAMWriter, record::Union{SAMRecord, BAMRecord})::Union{Int, XAMError}
 
 Write `record` as a line to `writer`, and return the number of bytes written.
-For `SAMRecord`s, its `data` field is written without validation.
+For `SAMRecord`s, the SAM line is written without validation.
 A `BAMRecord` is first converted to SAM. On conversion error,
 write nothing and return the `XAMError`,
 
@@ -124,7 +124,7 @@ end
 function write_line(writer::SAMWriter, record::SAMRecord)::Int
     writer.closed && throw(IOError(IOErrorKinds.ClosedIO))
     io = writer.writer
-    result = write(io, record.data)
+    result = write(io, sam_line_bytes(record))
     return result + write(io, UInt8('\n'))
 end
 

@@ -19,6 +19,24 @@ end
     sam_records = SAMReader(collect, open(EXAMPLE_SAM))
     refs = first(bam_records).refs
 
+    @testset "Write SAM records directly to BAM" begin
+        header = SAMReader(get_header, open(EXAMPLE_SAM))
+        path = tempname()
+        BAMWriter(open(path, "w"), header; n_workers = 1) do writer
+            expected = copy!(BAMRecord(writer), first(sam_records))
+            @test try_write(writer, first(sam_records)) == 4 + XAM2.block_size(expected)
+            bad = try_parse_line(with_field(3, "chr9"))
+            @test try_write(writer, bad) == XAMError(XAMErrors.unknown_reference)
+            @test_throws XAMError write(writer, bad)
+            overflow = try_parse_line(sam_line([VALID_FIELDS; "XY:i:4294967296"]))
+            @test try_write(writer, overflow) == XAMError(XAMErrors.invalid_aux_data)
+            for record in sam_records[2:end]
+                write(writer, record)
+            end
+        end
+        @test map(bam_fields, read_bam(path)) == map(bam_fields, bam_records)
+    end
+
     @testset "SAM to BAM reproduces samtools' records" begin
         record = BAMRecord(refs)
         for (sam, bam) in zip(sam_records, bam_records)

@@ -544,7 +544,7 @@ end
         sequence = sequence(record),
         quality_scores = quality_scores(record),
     )
-    aux_data(record)["XN"] = "other"
+    mutable_aux_data(record)["XN"] = "other"
     @test record == expected
 
     # Long CIGARs are stored in the CG tag
