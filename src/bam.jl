@@ -419,10 +419,10 @@ function parse_bam_header!(
     memview = fill_header_bytes!(reader, buffer, 8)
     memview isa XAMError && return memview
 
-    magic = unsafe_load_integer_le(UInt32, memview, 1)
+    magic = inbounds_load_le(UInt32, memview, 1)
     magic == 0x014d4142 || return XAMError(XAMErrors.header_bad_magic_bytes)
 
-    l_text = unsafe_load_integer_le(UInt32, memview, 5)
+    l_text = inbounds_load_le(UInt32, memview, 5)
     l_text > typemax(Int32) % UInt32 && return XAMError(XAMErrors.header_top_bit_set)
 
     memview = fill_header_bytes!(reader, buffer, l_text % Int + 4)
@@ -439,7 +439,7 @@ function parse_bam_header!(
     stringvec = StringVec()
     reflens = Int32[]
 
-    n_ref = unsafe_load_integer_le(UInt32, memview, l_text % Int + 1)
+    n_ref = inbounds_load_le(UInt32, memview, l_text % Int + 1)
     n_ref > typemax(Int32) % UInt32 && return XAMError(XAMErrors.header_top_bit_set)
 
     for _ in 1:(n_ref % Int)
@@ -447,7 +447,7 @@ function parse_bam_header!(
         memview isa XAMError && return memview
 
         # Name length includes the trailing null byte
-        l_name = unsafe_load_integer_le(UInt32, memview, 1)
+        l_name = inbounds_load_le(UInt32, memview, 1)
         in(l_name, 2:(typemax(Int32) % UInt32)) || return XAMError(XAMErrors.invalid_reference)
         l_name = l_name % Int
 
@@ -461,7 +461,7 @@ function parse_bam_header!(
         end
         push_codeunits!(stringvec, @inbounds memview[1:(l_name - 1)])
 
-        l_ref = unsafe_load_integer_le(Int32, memview, l_name + 1)
+        l_ref = inbounds_load_le(Int32, memview, l_name + 1)
         push!(reflens, l_ref)
     end
 
@@ -1271,8 +1271,8 @@ end
 @inline function is_placeholder_cigar(record::BAMRecord, cigar_encoding::ImmutableMemoryView{UInt8})
     length(cigar_encoding) == 8 || return false
     record.refID < 0 && return false
-    u1 = unsafe_load_integer_le(UInt32, cigar_encoding, 1)
-    u2 = unsafe_load_integer_le(UInt32, cigar_encoding, 5)
+    u1 = inbounds_load_le(UInt32, cigar_encoding, 1)
+    u2 = inbounds_load_le(UInt32, cigar_encoding, 5)
     # Like htslib, don't check m, which is the reference length of the alignment,
     # and so is only known after loading the CIGAR.
     return ((u1 & 0x0f) == 0x04) & ((u2 & 0x0f) == 0x03) & ((u1 >> 4) == record.l_seq)
@@ -2120,7 +2120,7 @@ function try_read_record!(x::BAMReader, new_record::Bool)::Union{BAMRecord, Noth
     # Read the block size, and the fixed-length fields into the record
     memview = fill_bytes_to_data!(x, 4 + BAM_FIXED_BYTES)
     memview isa ImmutableMemoryView || return fail_read!(x, fill_error(memview, offset))
-    stored_block_size = unsafe_load_integer_le(UInt32, memview, 1)
+    stored_block_size = inbounds_load_le(UInt32, memview, 1)
     unsafe_load_fixed_fields(record, @inbounds memview[5:end])
     # Clear undefined flag bits, which `SAMFlags` must not have
     record.flags = SAMFlags(Integer(record.flags))
@@ -2286,40 +2286,24 @@ function BAMWriter(
     header_text = MemoryView(header)
 
     # Write magic bytes BAM\1
-    write_le(writer, 0x014d4142)
-    write_le(writer, length(header_text) % UInt32)
+    store(writer, 0x014d4142, LittleEndian())
+    store(writer, length(header_text) % UInt32, LittleEndian())
     write(writer, header_text)
-    write_le(writer, length(refs) % UInt32)
+    store(writer, length(refs) % UInt32, LittleEndian())
 
     # Write reference sequences
     for ref in refs
         cu = codeunits(ref.name)
-        write_le(writer, (length(cu) + 1) % UInt32)
+        store(writer, (length(cu) + 1) % UInt32, LittleEndian())
         write(writer, cu)
         write(writer, 0x00)
-        write_le(writer, ref.length % UInt32)
+        store(writer, ref.length % UInt32, LittleEndian())
     end
 
     maps = IdDict{References, Union{Nothing, Vector{Int32}}}()
     return BAMWriter{T}(writer, refs, nothing, nothing, maps, false)
 end
 
-# Write `x` as 4 little-endian bytes.
-function write_le(writer::AbstractBufWriter, x::UInt32)::Nothing
-    buffer = get_nonempty_buffer(writer, 4)
-    buffer === nothing && return write_le_slowpath(writer, x)
-    inbounds_store_le!(buffer, 1, x)
-    @inbounds consume(writer, 4)
-    return nothing
-end
-
-# The writer can't buffer 4 bytes at once, so write them one at a time
-@noinline function write_le_slowpath(writer::AbstractBufWriter, x::UInt32)::Nothing
-    for shift in 0:8:24
-        write(writer, (x >>> shift) % UInt8)
-    end
-    return nothing
-end
 
 function check_writer_header(header::SAMHeader, refs::References)::Nothing
     if length(MemoryView(header)) > typemax(Int32)
@@ -2503,20 +2487,11 @@ function write_record(
     end
     # Byte offsets of refID, bin and next_refID, after the block size
     inbounds_store_le!(buffer, 5, ref_id)
-    @inbounds buffer[15] = bin % UInt8
-    @inbounds buffer[16] = (bin >> 8) % UInt8
+    inbounds_store_le!(buffer, 15, bin)
     inbounds_store_le!(buffer, 25, next_ref_id)
     @inbounds consume(bgzf, n_header_bytes)
     # Write variable bytes
     return n_header_bytes + write(bgzf, record.data)
-end
-
-@inline function inbounds_store_le!(mem::MutableMemoryView{UInt8}, i::Int, x::Union{Int32, UInt32})
-    u = x % UInt32
-    for offset in 0:3
-        @inbounds mem[i + offset] = (u >> (8 * offset)) % UInt8
-    end
-    return nothing
 end
 
 # The ID of the reference named `name` in `refs`, or -1 if `name` is `nothing`,

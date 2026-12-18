@@ -106,7 +106,7 @@ end
             return BAMReader(open(malformed_bam(dir, records...; kwargs...)); n_workers = 1)
         end
         sq_lines = "@SQ\tSN:chr1\tLN:1000\n@SQ\tSN:chr2\tLN:500\n"
-        record = raw_record(name = collect(b"rec\0"), refID = Int32(1), pos = Int32(0))
+        record = raw_record(; name = collect(b"rec\0"), refID = Int32(1), pos = Int32(0))
 
         # Text header agreeing with the binary references
         reader = open_bam(; text = "@HD\tVN:1.6\n" * sq_lines)
@@ -209,7 +209,7 @@ end
         @test first_offset.file_offset == 0
 
         @testset "Valid raw record" begin
-            record = read_first(dir, raw_record(refID = Int32(1), pos = Int32(9), next_refID = Int32(0), next_pos = Int32(0)))
+            record = read_first(dir, raw_record(; refID = Int32(1), pos = Int32(9), next_refID = Int32(0), next_pos = Int32(0)))
             @test record isa BAMRecord
             @test query_name(record) == "r"
             @test reference_name(record) == "chr2"
@@ -218,7 +218,7 @@ end
             @test quality_scores(record) === nothing
 
             # Undefined flag bits are cleared
-            record = read_first(dir, raw_record(flag = 0xffff))
+            record = read_first(dir, raw_record(; flag = 0xffff))
             @test flags(record) == SAMFlags(0xffff)
             @test Integer(flags(record)) == 0x0fff
         end
@@ -253,7 +253,7 @@ end
             end
 
             # The largest valid position, which fits in SAM
-            record = read_first(dir, raw_record(refID = Int32(0), pos = typemax(Int32) - Int32(1)))
+            record = read_first(dir, raw_record(; refID = Int32(0), pos = typemax(Int32) - Int32(1)))
             @test left_position(record) == typemax(Int32)
             @test left_position(XAM2.try_copy!(SAMRecord(), record)) == typemax(Int32)
 
@@ -264,8 +264,8 @@ end
         end
 
         @testset "Errors are sticky, and the record stays valid" begin
-            good = raw_record(name = collect(b"good\0"), refID = Int32(0), pos = Int32(0))
-            bad = raw_record(refID = Int32(5), pos = Int32(0), name = collect(b"bad\0"))
+            good = raw_record(; name = collect(b"good\0"), refID = Int32(0), pos = Int32(0))
+            bad = raw_record(; refID = Int32(5), pos = Int32(0), name = collect(b"bad\0"))
             path = malformed_bam(dir, good, bad)
             bad_offset = VirtualOffset(0, first_offset.block_offset + length(good))
             expected = XAMError(XAMErrors.invalid_reference_id; offset = bad_offset)
@@ -295,8 +295,8 @@ end
 
         @testset "Malformed BGZF" begin
             header = raw_bam_header()
-            rec1 = raw_record(name = collect(b"rec1\0"), refID = Int32(0), pos = Int32(0))
-            rec2 = raw_record(name = collect(b"rec2\0"), refID = Int32(1), pos = Int32(0))
+            rec1 = raw_record(; name = collect(b"rec1\0"), refID = Int32(0), pos = Int32(0))
+            rec2 = raw_record(; name = collect(b"rec2\0"), refID = Int32(1), pos = Int32(0))
 
             # Corrupt block at a record boundary: The error's offset is the start of the
             # malformed block, where the next record starts.
@@ -345,7 +345,7 @@ end
 
         @testset "Malformed content" begin
             # Invalid CIGAR op: Accessors return the error, and don't throw
-            record = read_first(dir, raw_record(refID = Int32(0), pos = Int32(0), cigar = UInt32[(4 << 4) | 9], seq = [0x12, 0x48], qual = fill(0x1e, 4)))
+            record = read_first(dir, raw_record(; refID = Int32(0), pos = Int32(0), cigar = UInt32[(4 << 4) | 9], seq = [0x12, 0x48], qual = fill(0x1e, 4)))
             @test record isa BAMRecord
             @test XAM2.cigar(record).wrapped_error isa CIGARError
             @test error_kind(mapping_span(record)) == XAMErrors.invalid_cigar
@@ -366,7 +366,7 @@ end
             @test mapping_span(record) == 1:10
 
             # Missing sequence: Quality is also missing
-            record = read_first(dir, raw_record(refID = Int32(0), pos = Int32(0)))
+            record = read_first(dir, raw_record(; refID = Int32(0), pos = Int32(0)))
             @test sequence(record) === nothing
             @test quality_scores(record) === nothing
         end

@@ -24,6 +24,8 @@ using MemoryViews:
     split_last,
     split_each
 
+using Inscription: LittleEndian, decode, encode!, store
+
 using StringViews: StringView
 using BGZFLib: BGZFLib, BGZFReader, BGZFWriter, BGZFError, is_data_error, virtual_position, VirtualOffset
 using CIGARStrings: CIGARStrings, AbstractCIGAR, BAMCIGAR, CIGAR, CIGARError
@@ -426,16 +428,17 @@ function tryparse_base10(::Type{T}, mem::ImmutableMemoryView{UInt8}) where {T <:
     return is_positive ? n : -n
 end
 
-@inline function unsafe_load_integer_le(::Type{T}, mem::ImmutableMemoryView{UInt8}, i::Int) where {T <: Integer}
-    x = zero(T)
-    shift = 0
-    mask = 8 * sizeof(T) - 1
-    for offset in 0:(sizeof(T) - 1)
-        byte = @inbounds mem[i + offset]
-        x |= (byte % T) << (shift & mask)
-        shift += 8
-    end
-    return x
+# Load a little-endian `T` from `mem`, starting at index `i`.
+# The caller must ensure `mem` has at least `sizeof(T)` bytes from index `i`.
+@inline function inbounds_load_le(::Type{T}, mem::ImmutableMemoryView{UInt8}, i::Int) where {T <: Integer}
+    return @inbounds decode(mem, i, T, LittleEndian())
+end
+
+# Store `x` as little-endian bytes into `mem`, starting at index `i`.
+# The caller must ensure `mem` has at least `sizeof(x)` bytes from index `i`.
+@inline function inbounds_store_le!(mem::MutableMemoryView{UInt8}, i::Int, x::Integer)::Nothing
+    @inbounds encode!(mem, i, x, LittleEndian())
+    return nothing
 end
 
 function inbounds_write_base10!(mem::MutableMemoryView{UInt8}, n::Unsigned)::Int

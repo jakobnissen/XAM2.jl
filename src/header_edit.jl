@@ -8,7 +8,7 @@ const RECORD_TYPE_ORDER = map(str_as_u16, ("HD", "SQ", "RG", "PG", "CO"))
 # Record type of a line of a valid header, encoded like `str_as_u16`
 function record_type(line::ImmutableMemoryView{UInt8})::UInt16
     # Invariant: Lines of a valid header start with `@` and a two-letter record type
-    return (@inbounds(line[2]) % UInt16) | ((@inbounds(line[3]) % UInt16) << 8)
+    return inbounds_load_le(UInt16, line, 2)
 end
 
 # Position of a record type in the conventional order of header lines: HD, SQ, RG, PG, CO

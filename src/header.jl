@@ -390,7 +390,7 @@ function parse_header_line!(
             (length(line) > 3 && @inbounds(line[4]) != UInt8('\t'))
         return (1, XAMErrors.header_invalid_line)
     end
-    record_type = (@inbounds(line[2]) % UInt16) | ((@inbounds(line[3]) % UInt16) << 8)
+    record_type = inbounds_load_le(UInt16, line, 2)
     # Content after the record type and the tab
     content = @inbounds line[min(5, length(line) + 1):end]
 
@@ -449,7 +449,7 @@ function split_header_fields!(
         next_tab = something(findnext(==(UInt8('\t')), line, column), length(line) + 1)
         field = @inbounds line[column:(next_tab - 1)]
         is_valid_field(field) || return (column, XAMErrors.header_invalid_field)
-        tag = (@inbounds(field[1]) % UInt16) | ((@inbounds(field[2]) % UInt16) << 8)
+        tag = inbounds_load_le(UInt16, field, 1)
         @inbounds(seen[(tag % Int) + 1]) && return (column, XAMErrors.header_duplicate_tag)
         @inbounds seen[(tag % Int) + 1] = true
         push!(fields, HeaderField(tag, column, @inbounds field[4:end]))

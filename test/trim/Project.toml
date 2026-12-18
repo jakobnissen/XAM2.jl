@@ -4,6 +4,7 @@
 BGZFLib = "b86bd9b6-aa64-492d-a0e2-e61a004d8aed"
 BufferIO = "ff366017-094f-4144-bd70-a828a0d67152"
 CIGARStrings = "e5b51f81-6ffd-4e20-bbec-f118e37ea906"
+Inscription = "bbfcd723-da14-4e8b-b7cd-e1801694cbd7"
 XAM2 = "648a2d38-8fdb-4170-a152-848d525b0756"
 XAMAuxData = "e99d641e-1821-45d7-9150-ecb7bf333fe1"
 
@@ -11,5 +12,6 @@ XAMAuxData = "e99d641e-1821-45d7-9150-ecb7bf333fe1"
 BGZFLib = {path = "../../../BGZFLib.jl"}
 BufferIO = {path = "../../../BufferIO.jl"}
 CIGARStrings = {path = "../../../CIGARStrings.jl"}
+Inscription = {path = "../../../Inscription.jl"}
 XAM2 = {path = "../.."}
 XAMAuxData = {path = "../../../XAMAuxData.jl"}
