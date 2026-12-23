@@ -43,17 +43,16 @@ end
 
 """
     XAM2.try_init(::Type{SAMReader}, io::Union{IO, AbstractBufReader}; copy::Bool = true)::Union{SAMReader, XAMError}
-    XAM2.try_init(::Type{BAMReader}, io::Union{IO, AbstractBufReader}; copy::Bool = true, n_workers::Int = Threads.nthreads(), strict_header::Bool = false)::Union{BAMReader, XAMError}
-    XAM2.try_init(::Type{BAMReader}, bgzf::BGZFReader; copy::Bool = true, strict_header::Bool = false)::Union{BAMReader, XAMError}
+    XAM2.try_init(::Type{BAMReader}, io::IO; copy::Bool = true, n_workers::Int = Threads.nthreads(), strict_header::Bool = false)::Union{BAMReader, XAMError}
+    XAM2.try_init(::Type{BAMReader}, reader::AbstractBufReader; copy::Bool = true, strict_header::Bool = false)::Union{BAMReader, XAMError}
 
 Construct a reader like its constructor does, but return an `XAMError` instead of
 throwing if the header is malformed.
 
-This function does not throw if the header is malformed. Errors from the underlying IO
-are thrown, including errors from `BGZFLib` if the BGZF compression of a BAM file
-is malformed.
+This function does not throw if the header is malformed. Malformed BGZF data is
+returned as an `XAMError`. Errors from the underlying IO are thrown.
 
-If construction fails, either by returning an error or throwing, `io` (or `bgzf`)
+If construction fails, either by returning an error or throwing, `io` (or `reader`)
 is not closed, and remains owned by the caller. Its position is then unspecified.
 
 # Examples

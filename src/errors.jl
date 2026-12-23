@@ -92,7 +92,7 @@ An `XAMError` has the following public properties:
 * `line::Union{Nothing, Int}`: The 1-based line number, for errors in SAM text,
   i.e. SAM files, and the text headers of SAM and BAM files.
 * `column::Union{Nothing, Int}`: The 1-based byte column in the line.
-* `offset::Union{Nothing, VirtualOffset}`: For BAM records, the BGZF virtual offset
+* `offset::Union{Nothing, VirtualOffset}`: For BGZF-compressed BAM records, the virtual offset
   of the start of the record. Seeking a `BAMReader` to this offset and reading
   reproduces the error.
 * `wrapped_error::Union{Nothing, BGZFLib.BGZFError, CIGARStrings.CIGARError}`:
@@ -105,7 +105,7 @@ An `XAMError` has the following public properties:
 
 The location properties are `nothing` if not applicable or not known.
 SAM records have `record`, `line` and `column`; text headers of SAM and BAM files have
-`line` and `column`; and BAM records have `offset`.
+`line` and `column`; and BGZF-compressed BAM records have `offset`.
 
     XAMError(
         kind::XAMErrorKind;

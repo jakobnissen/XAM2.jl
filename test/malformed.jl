@@ -293,7 +293,16 @@ end
             end
         end
 
-        @testset "Malformed BGZF" begin
+        @testset "Uncompressed BAM" begin
+            raw = BufReader(IOBuffer(vcat(raw_bam_header(), raw_record()[1:20])))
+            BAMReader(raw) do reader
+                err = XAM2.try_read!(reader)
+                @test err == XAMError(XAMErrors.truncated_file)
+                @test XAM2.try_read!(reader) === err
+            end
+        end
+
+        @testset "Malformed BGZF" for source in (SyncBGZFReader, io -> BGZFReader(io; n_workers = 1))
             header = raw_bam_header()
             rec1 = raw_record(; name = collect(b"rec1\0"), refID = Int32(0), pos = Int32(0))
             rec2 = raw_record(; name = collect(b"rec2\0"), refID = Int32(1), pos = Int32(0))
@@ -303,7 +312,7 @@ end
             first_stream = bgzf_compress(dir, vcat(header, rec1))
             path = tempname(dir)
             write(path, vcat(first_stream, corrupt_crc!(bgzf_compress(dir, rec2))))
-            BAMReader(open(path); n_workers = 1, copy = false) do reader
+            BAMReader(source(open(path)); copy = false) do reader
                 @test query_name(XAM2.try_read!(reader)) == "rec1"
                 err = XAM2.try_read!(reader)
                 @test err.kind == XAMErrors.bgzf_error
@@ -327,7 +336,7 @@ end
             path = tempname(dir)
             first_stream = bgzf_compress(dir, vcat(header, rec1, rec2[1:10]))
             write(path, vcat(first_stream, corrupt_crc!(bgzf_compress(dir, rec2[11:end]))))
-            BAMReader(open(path); n_workers = 1, copy = false) do reader
+            BAMReader(source(open(path)); copy = false) do reader
                 @test query_name(XAM2.try_read!(reader)) == "rec1"
                 err = XAM2.try_read!(reader)
                 @test err.kind == XAMErrors.bgzf_error
@@ -338,7 +347,7 @@ end
             end
 
             # Seeking outside a block is invalid input, not malformed data, so it throws
-            BAMReader(open(malformed_bam(dir, rec1)); n_workers = 1) do reader
+            BAMReader(source(open(malformed_bam(dir, rec1)))) do reader
                 @test_throws BGZFError seek(reader, VirtualOffset(0, 60000))
             end
         end

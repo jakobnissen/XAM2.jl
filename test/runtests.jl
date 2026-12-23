@@ -1,7 +1,7 @@
 using Test
 using XAM2
 using XAM2: XAMErrors, Reference, try_write, try_parse_header, seek_first_record
-using BGZFLib: BGZFReader, BGZFWriter, BGZFError, VirtualOffset, virtual_position
+using BGZFLib: BGZFReader, SyncBGZFReader, BGZFWriter, BGZFError, VirtualOffset, virtual_position
 using MemoryViews: ImmutableMemoryView, MemoryView
 using CIGARStrings: CIGARStrings, CIGAR, BAMCIGAR, CIGARError
 using XAM2: AuxTag
@@ -100,6 +100,13 @@ end
     @test references(reader) == References(["chr1", "chr2", "chr3"], [1000, 500, 2000])
 
     records = collect(reader)
+    @test BAMReader(collect, SyncBGZFReader(open(EXAMPLE_BAM))) == records
+    raw = BufReader(IOBuffer(decompress(EXAMPLE_BAM)), 7)
+    BAMReader(raw) do reader
+        @test collect(reader) == records
+        @test take_inner(reader) === raw
+    end
+    close(raw)
     @test records isa Vector{BAMRecord}
     @test map(summarize, records) == [
         ("r1", 0x0063, "chr1", 5, "chr1", "ACGT"),

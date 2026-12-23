@@ -1,30 +1,34 @@
 """
     mutable struct BAMReader{T <: AbstractBufReader}
 
-Lazy, multithreaded reader of BAM files.
+Lazy reader of BAM files.
 
-`rdr = BAMReader` is an iterator over `BAMRecord`.
+A `BAMReader` iterates over `BAMRecord`s.
 The header can be obtained with [`get_header`](@ref), and the reference
 sequences with [`references`](@ref).
 
     BAMReader(
-        io::Union{IO, AbstractBufReader};
+        io::IO;
         copy::Bool = true,
         n_workers::Int = Threads.nthreads(),
         strict_header::Bool = false,
     )::BAMReader
 
-    BAMReader(bgzf::BGZFReader; copy::Bool = true, strict_header::Bool = false)
+    BAMReader(reader::AbstractBufReader; copy::Bool = true, strict_header::Bool = false)
 
-Construct a `BAMReader` from `io`, by wrapping `io` in a `BGZFLib.BGZFReader`,
-reading and validating the header.
-This reader takes control of `io`. Mutating `io` after the reader is constructed
-is not permitted. Closing the resulting reader will close `io`.
-To obtain the `BGZFReader`, use `BufferIO.take_inner(::BAMReader)`.
+An `IO` supplies BGZF-compressed data and is wrapped in a `BGZFLib.BGZFReader`.
+An `AbstractBufReader` supplies BAM bytes directly. Pass a `BGZFLib.SyncBGZFReader`
+for synchronous decompression or a `BufferIO.BufReader` for uncompressed BAM.
+For a buffered source of compressed bytes, wrap it in a BGZF reader first.
+Both constructors read and validate the header.
+
+The reader takes ownership of its input. Do not mutate the input while the
+reader owns it. Closing the reader closes its input.
+To obtain the inner reader, use `BufferIO.take_inner(::BAMReader)`.
 
 If the binary header is malformed, an `XAMError` is thrown.
 See [`XAM2.try_init`](@ref) for a version that returns the error instead.
-If construction fails, `io` (or `bgzf`) is not closed, and remains owned by the caller.
+If construction fails, `io` (or `reader`) is not closed, and remains owned by the caller.
 Its position is then unspecified.
 By default, a malformed text header, or one whose `@SQ` lines disagree with the
 binary references, does not prevent reading records, see [`get_header`](@ref).
@@ -32,12 +36,12 @@ If `strict_header` is `true`, such a header is instead an error when constructin
 the reader, so `get_header` is guaranteed to return a `SAMHeader`.
 See also [`XAM2.try_validate`](@ref).
 
-Use `seek(reader, offset::VirtualOffset)` to seek to a record, e.g. to the
-`offset` of an `XAMError` returned when reading a record. Seeking to an offset outside
+Both BGZF readers support `seek(reader, offset::VirtualOffset)`, for example to
+the `offset` of an `XAMError`. Seeking to an offset outside
 the file, or to a block offset outside its block, throws a `BGZFLib.BGZFError`.
 
-Malformed BGZF compression does not throw when constructing the reader or reading
-records: it is returned as an `XAMError` of kind `XAMErrors.bgzf_error`. Errors from
+`XAM2.try_init` and `XAM2.try_read!` return malformed BGZF compression as an
+`XAMError` of kind `XAMErrors.bgzf_error`. Errors from
 the underlying IO are thrown.
 
 If `copy` is `false`, every record returned by iterating the reader or from
@@ -48,38 +52,43 @@ To prevent aliasing, `copy` can be called manually on records.
 The number of decompressing worker tasks is set by `n_workers`, which must be at least 1.
 """
 mutable struct BAMReader{T <: AbstractBufReader}
-    const reader::BGZFReader{T}
+    const reader::T
     const refs::References
     # The text header, or the error from parsing it. It's not needed to read records,
     # since the canonical information needed can be found in the References
     const header::Union{SAMHeader, XAMError}
-    # Cached to seeking to start does not need to re-parse the header
-    const offset_first_record::VirtualOffset
+    # Cache the first record position for BGZF readers.
+    const offset_first_record::Union{Nothing, VirtualOffset}
     const copy::Bool
     const record::BAMRecord
     error::Union{Nothing, XAMError}
 end
 
+const BGZFSource = Union{BGZFReader, SyncBGZFReader}
+
+bam_offset(reader::BGZFSource) = virtual_position(reader)
+bam_offset(::AbstractBufReader) = nothing
+
 function try_init(
         ::Type{BAMReader},
-        reader::BGZFReader{T};
+        reader::T;
         copy::Bool = true,
         strict_header::Bool = false,
-    )::Union{BAMReader{T}, XAMError} where {T}
+    )::Union{BAMReader{T}, XAMError} where {T <: AbstractBufReader}
     # The reader only takes ownership of `reader` on success, so it's not closed on failure
     buffer = UInt8[]
     parsed = parse_bam_header!(reader, buffer)
     parsed isa XAMError && return parsed
     (; header, refs) = parsed
     strict_header && header isa XAMError && return header
-    vo_at_first_record = virtual_position(reader)
+    vo_at_first_record = bam_offset(reader)
     record = new_bam_record(refs, buffer)
     return BAMReader{T}(reader, refs, header, vo_at_first_record, copy, record, nothing)
 end
 
 function try_init(
         ::Type{BAMReader},
-        io::Union{IO, AbstractBufReader};
+        io::IO;
         copy::Bool = true,
         n_workers::Int = Threads.nthreads(),
         strict_header::Bool = false,
@@ -111,11 +120,11 @@ function Base.iterate(reader::BAMReader, _::Nothing = nothing)
     return (result, nothing)
 end
 
-function seek_first_record(reader::BAMReader)
-    return seek(reader, reader.offset_first_record)
+function seek_first_record(reader::BAMReader{<:BGZFSource})
+    return seek(reader, reader.offset_first_record::VirtualOffset)
 end
 
-function Base.seek(reader::BAMReader, offset::VirtualOffset)
+function Base.seek(reader::BAMReader{<:BGZFSource}, offset::VirtualOffset)
     # After `take_inner`, the `BGZFReader` is still open, but is no longer owned by `reader`
     is_closed(reader) && throw(IOError(IOErrorKinds.ClosedIO))
     # Seeking fills the buffer, which may fail on malformed BGZF data. Then, the error
@@ -130,7 +139,7 @@ function Base.seek(reader::BAMReader, offset::VirtualOffset)
 end
 
 # Fill `nbytes` of the header into `buffer`, or return the error.
-function fill_header_bytes!(reader::BGZFReader, buffer::Vector{UInt8}, nbytes::Int)::Union{ImmutableMemoryView{UInt8}, XAMError}
+function fill_header_bytes!(reader::AbstractBufReader, buffer::Vector{UInt8}, nbytes::Int)::Union{ImmutableMemoryView{UInt8}, XAMError}
     result = fill_bytes_to_data!(reader, buffer, nbytes)
     result === nothing && return XAMError(XAMErrors.header_truncated)
     result isa BGZFError && return XAMError(result)
@@ -138,7 +147,7 @@ function fill_header_bytes!(reader::BGZFReader, buffer::Vector{UInt8}, nbytes::I
 end
 
 function parse_bam_header!(
-        reader::BGZFReader,
+        reader::AbstractBufReader,
         buffer::Vector{UInt8}
     )::Union{XAMError, @NamedTuple{header::Union{SAMHeader, XAMError}, refs::References}}
 
@@ -255,14 +264,14 @@ end
 
 Base.isopen(x::BAMReader) = !is_closed(x) && isopen(x.reader)
 
-function BAMReader(reader::BGZFReader; copy::Bool = true, strict_header::Bool = false)
+function BAMReader(reader::AbstractBufReader; copy::Bool = true, strict_header::Bool = false)
     result = try_init(BAMReader, reader; copy, strict_header)
     result isa XAMError && throw(result)
     return result
 end
 
 function BAMReader(
-        io::Union{IO, AbstractBufReader};
+        io::IO;
         copy::Bool = true,
         n_workers::Int = Threads.nthreads(),
         strict_header::Bool = false,
@@ -306,9 +315,8 @@ end
 """
     virtual_position(reader::BAMReader)::VirtualOffset
 
-Get the virtual offset of the next record to be read from `reader`, or of the end
-of the file if `reader` is EOF. Seeking `reader` to this offset with `seek` resumes
-reading from that record.
+For either BGZF reader, get the virtual offset of the next record or of the
+end of the file at EOF. Seeking to this offset resumes reading from that record.
 After `reader` has returned an error, the position is unspecified.
 
 If the next record starts at the beginning of a BGZF block, the offset may instead be the
@@ -316,21 +324,17 @@ end of the previous block, which is equivalent when seeking, and vice versa.
 
 Throw an `IOError` of kind `ClosedIO` if `reader` is closed.
 """
-function BGZFLib.virtual_position(reader::BAMReader)
+function BGZFLib.virtual_position(reader::BAMReader{<:BGZFSource})
     # After `take_inner`, the `BGZFReader` is still open, but is no longer owned by `reader`
     is_closed(reader) && throw(IOError(IOErrorKinds.ClosedIO))
     return virtual_position(reader.reader)
 end
 
 """
-    BufferIO.take_inner(reader::BAMReader{T})::BGZFReader{T}
+    BufferIO.take_inner(reader::BAMReader{T})::T
 
-Close `reader` and take its `BGZFLib.BGZFReader`, without closing it.
-The `BGZFReader` can itself be closed, or passed to
-`BufferIO.take_inner` to get the underlying compressed stream.
-
-The returned BGZF reader contains the decompressed BAM data,
-and is positioned after the last
+Close `reader` and return its inner buffered reader without closing it.
+It supplies decompressed BAM data and is positioned after the last
 record read by `reader`, or at the first record if no records were read.
 After `reader` returned an error, its position is unspecified.
 
@@ -359,8 +363,8 @@ end
 
 Attempt to read the next record of `reader`, similar to iterating the reader.
 If the reader is EOF, return `nothing`.
-If the next record is malformed, return an `XAMError` with the virtual offset
-of the start of the record.
+If the next record is malformed, return an `XAMError`. For BGZF readers, its
+`offset` is the virtual offset of the record start. Otherwise it is `nothing`.
 Once this function returns an `XAMError`, subsequent calls to this function
 will return the same error until the reader is closed or seeked.
 
@@ -380,7 +384,7 @@ function try_read!(x::BAMReader)::Union{BAMRecord, Nothing, XAMError}
     buffer isa BGZFError && return fail_read!(x, XAMError(buffer; offset = block_start(buffer)))
     isnothing(buffer) && return nothing
     # Since the buffer is non-empty, this is in the block containing the record's start
-    offset = virtual_position(x.reader)
+    offset = bam_offset(x.reader)
 
     record = x.record
 
@@ -425,7 +429,7 @@ end
 
 # The error when a record could not be read in full, where `offset` is the start of
 # the record.
-function fill_error(result::Union{Nothing, BGZFError}, offset::VirtualOffset)::XAMError
+function fill_error(result::Union{Nothing, BGZFError}, offset::Union{Nothing, VirtualOffset})::XAMError
     return if result === nothing
         XAMError(XAMErrors.truncated_file; offset)
     else

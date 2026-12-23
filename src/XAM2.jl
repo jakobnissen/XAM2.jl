@@ -27,7 +27,7 @@ using MemoryViews:
 using Inscription: LittleEndian, decode, encode!, store
 
 using StringViews: StringView
-using BGZFLib: BGZFLib, BGZFReader, BGZFWriter, BGZFError, is_data_error, virtual_position, VirtualOffset
+using BGZFLib: BGZFLib, BGZFReader, SyncBGZFReader, BGZFWriter, BGZFError, is_data_error, virtual_position, VirtualOffset
 using CIGARStrings: CIGARStrings, AbstractCIGAR, BAMCIGAR, CIGAR, CIGARError
 using XAMAuxData: XAMAuxData, AuxTag, try_auxtag, is_well_formed
 
@@ -214,7 +214,7 @@ end
 """
     seek_first_record(reader::BAMReader) -> reader
 
-Seek `reader` back to the first record.
+Seek a BGZF-backed `reader` back to the first record.
 """
 function seek_first_record end
 
