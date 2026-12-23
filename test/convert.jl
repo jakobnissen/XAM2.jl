@@ -69,6 +69,18 @@ end
         @test is_reset(record)
     end
 
+    @testset "Duplicate auxiliary tags reset the destination" begin
+        sam = try_parse_line(sam_line([VALID_FIELDS; "NM:i:1"; "NM:i:2"]))
+        bam = copy(bam_records[1])
+        @test XAM2.try_copy!(bam, sam) == XAMError(XAMErrors.invalid_aux_data)
+        @test is_reset(bam)
+
+        bam = try_sam_to_bam(sam_line([VALID_FIELDS; "NM:i:1"]))
+        append!(bam.data, bam.data[(XAM2.aux_offset(bam) + 1):end])
+        @test XAM2.try_copy!(sam, bam) == XAMError(XAMErrors.invalid_aux_data)
+        @test is_reset(sam)
+    end
+
     @testset "Sequence characters not in BAM become N" begin
         record = try_sam_to_bam(with_field(10, "A.zt"))
         @test string(sequence(record)) == "ANNT"

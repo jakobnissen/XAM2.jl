@@ -17,8 +17,7 @@ XAMAuxData = "e99d641e-1821-45d7-9150-ecb7bf333fe1"
 BioSequences = "7e6ae17a-c86d-528c-b3b9-7f778a29fe59"
 
 [sources]
-Inscription = {path = "/home/jakob/code/Inscription.jl"}
-XAMAuxData = {path = "../XAMAuxData.jl"}
+Inscription = {rev = "f2c03194c095be5de936f4c01f7837b80c2c5a81", url = "https://github.com/BioJulia/Inscription.jl"}
 
 [extensions]
 BioSequencesExt = "BioSequences"
@@ -33,7 +32,7 @@ Inscription = "0.1"
 MemoryViews = "0.5.0"
 StringViews = "2"
 XAMAuxData = "0.2.1"
-julia = "1.11.6"
+julia = "1.12"
 
 [extras]
 BGZFLib = "b86bd9b6-aa64-492d-a0e2-e61a004d8aed"

@@ -134,8 +134,8 @@ end
 
 function Base.show(io::IO, ::MIME"text/plain", writer::BAMWriter)
     summary(io, writer)
-    print(io, ':')
-    return print(io, "TODO!")
+    print(io, isopen(writer) ? " (open)" : " (closed)")
+    return print(io, "\n  References: ", length(writer.refs))
 end
 
 # Closing twice is a no-op, so that closing after `take_inner` does not close the

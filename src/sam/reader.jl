@@ -138,8 +138,9 @@ end
 
 function Base.show(io::IO, ::MIME"text/plain", reader::SAMReader)
     summary(io, reader)
-    print(io, ':')
-    return print(io, "TODO!")
+    print(io, isopen(reader) ? " (open)" : " (closed)")
+    print(io, "\n  Copy records: ", reader.copy)
+    return print(io, "\n  Header lines: ", reader.n_header_lines)
 end
 
 function read_initial_sam_header!(reader::ExpandReader)::Union{SAMHeader, XAMError}

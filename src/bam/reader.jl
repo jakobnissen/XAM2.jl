@@ -290,8 +290,9 @@ end
 
 function Base.show(io::IO, ::MIME"text/plain", reader::BAMReader)
     summary(io, reader)
-    print(io, ':')
-    return print(io, "TODO!")
+    print(io, isopen(reader) ? " (open)" : " (closed)")
+    print(io, "\n  Copy records: ", reader.copy)
+    return print(io, "\n  References: ", length(reader.refs))
 end
 
 # Closing twice is a no-op, so that closing after `take_inner` does not close the

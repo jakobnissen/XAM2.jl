@@ -36,7 +36,6 @@ function try_copy!(dst::BAMRecord, src::SAMRecord)::Union{BAMRecord, XAMError}
 end
 
 function try_copy_kind!(dst::BAMRecord, src::SAMRecord)::Union{BAMRecord, XAMError, XAMErrorKind}
-    # Check what can fail before modifying `dst`
     ref_id = sam_reference_id(dst.refs, reference_name(src))
     ref_id isa XAMErrorKind && return ref_id
     next_ref_id = if is_rnext_equal(src)
@@ -47,10 +46,6 @@ function try_copy_kind!(dst::BAMRecord, src::SAMRecord)::Union{BAMRecord, XAMErr
     next_ref_id isa XAMErrorKind && return next_ref_id
     cig = cigar(src)
     cig isa XAMError && return cig
-    # `isvalid` also checks that the auxiliary data is well-formed
-    src_aux = aux_data_unchecked(src)
-    # Copying invalid auxiliary data throws
-    isvalid(src_aux) || return XAMErrors.invalid_aux_data
 
     seq = seq_view(src)
     l_seq = is_missing(seq) ? 0 : length(seq)
@@ -118,13 +113,8 @@ function try_copy_kind!(dst::BAMRecord, src::SAMRecord)::Union{BAMRecord, XAMErr
 
     # Auxiliary data
     dst_aux = XAMAuxData.BAM.Auxiliary(data, length(data) + 1)
-    # A valid SAM integer may still be outside BAM's representable range.
-    try
-        copy!(dst_aux, src_aux)
-    catch err
-        err isa XAMAuxData.AuxException || rethrow()
-        return XAMErrors.invalid_aux_data
-    end
+    result = XAMAuxData.try_copy!(dst_aux, aux_data_unchecked(src))
+    result isa XAMAuxData.Error && return XAMErrors.invalid_aux_data
     if cigar_in_aux
         cig = something(cig)
         delete!(dst_aux, "CG")
@@ -213,13 +203,8 @@ function is_cigar_from_aux(record::BAMRecord, cig::BAMCIGAR)::Bool
 end
 
 function try_copy_kind!(dst::SAMRecord, src::BAMRecord)::Union{SAMRecord, XAMError, XAMErrorKind}
-    # Check what can fail before modifying `dst`
     cig = cigar(src)
     cig isa XAMError && return cig
-    # `isvalid` also checks that the auxiliary data is well-formed
-    src_aux = aux_data_unchecked(src)
-    # Copying invalid auxiliary data throws
-    isvalid(src_aux) || return XAMErrors.invalid_aux_data
 
     data = dst.data
     empty!(data)
@@ -294,10 +279,12 @@ function try_copy_kind!(dst::SAMRecord, src::BAMRecord)::Union{SAMRecord, XAMErr
 
     # Auxiliary fields
     dst.aux_offset = (length(data) + 1) % UInt32 # compensate for tab
+    src_aux = aux_data_unchecked(src)
     if !isempty(src_aux)
         push!(data, UInt8('\t'))
         dst_aux = XAMAuxData.SAM.Auxiliary(data, length(data) + 1)
-        copy!(dst_aux, src_aux)
+        result = XAMAuxData.try_copy!(dst_aux, src_aux)
+        result isa XAMAuxData.Error && return XAMErrors.invalid_aux_data
         # The CIGAR field holds the CIGAR, so it's not also stored in the CG tag
         if cig isa BAMCIGAR && is_cigar_from_aux(src, cig)
             delete!(dst_aux, "CG")

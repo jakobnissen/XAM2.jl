@@ -273,3 +273,21 @@ include("samwriter.jl")
 include("bam_take_inner.jl")
 include("qualityscores.jl")
 include("biosequences.jl")
+
+@testset "Stream display" begin
+    display_text(x) = sprint(show, MIME"text/plain"(), x)
+    SAMReader(open(EXAMPLE_SAM); copy = false) do reader
+        @test occursin("Copy records: false", display_text(reader))
+        @test occursin("Header lines: 7", display_text(reader))
+    end
+    reader = BAMReader(open(EXAMPLE_BAM); n_workers = 1)
+    try
+        @test occursin("References: 3", display_text(reader))
+        BAMWriter(IOBuffer(), get_header(reader); n_workers = 1) do writer
+            @test occursin("References: 3", display_text(writer))
+        end
+    finally
+        close(reader)
+    end
+    @test occursin("(closed)", display_text(reader))
+end
